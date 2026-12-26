@@ -5,6 +5,8 @@ on:
     branches:
       - main
       - develop
+      - feature/tests
+      - feature/mlops
 
   pull_request:
     types: [opened, synchronize, reopened]
@@ -12,29 +14,39 @@ on:
   workflow_dispatch:
 
 jobs:
-  sonarqube:
-    name: Tests and Quality Gate
+
+  tests:
+
+    name: Automated Tests and Coverage
     runs-on: windows-latest
 
     permissions:
       contents: read
-      id-token: write
 
     steps:
 
-      # 1. Récupération du dépôt GitHub
+      # ==========================================
+      # 1. Checkout repository
+      # ==========================================
+
       - name: Checkout repository
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # 2. Installation de Python
-      - name: Setup Python
+      # ==========================================
+      # 2. Setup Python
+      # ==========================================
+
+      - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      # 3. Installation des dépendances
+      # ==========================================
+      # 3. Install dependencies
+      # ==========================================
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -42,34 +54,115 @@ jobs:
           python -m pip install -r requirements-app.txt
           python -m pip install -r requirements-tests.txt
 
-      # 4. Installation de Chromium
+      # ==========================================
+      # 4. Verify project files
+      # ==========================================
+
+      - name: Verify project structure
+        shell: pwsh
+        run: |
+          $files = @(
+            "app/main.py",
+            "app/api.py",
+            "app/unet.py",
+            "app/inference.py",
+            "app/model_loader.py",
+            "app/preprocessing.py",
+            "app/validation.py",
+            "app/interface.py",
+            "models/model_card.json"
+          )
+
+          foreach ($file in $files) {
+            if (!(Test-Path $file)) {
+              throw "Missing file: $file"
+            }
+
+            Write-Host "OK: $file"
+          }
+
+      # ==========================================
+      # 5. Install Playwright Chromium
+      # ==========================================
+
       - name: Install Playwright Chromium
         run: |
           python -m playwright install chromium
 
-      # 5. Vérification de la présence des modèles
-      - name: Check model files
+      # ==========================================
+      # 6. Create temporary test checkpoints
+      # ==========================================
+
+      - name: Prepare temporary model weights
         shell: pwsh
         run: |
-          if (!(Test-Path "models/best_resnet18.pth")) {
-            Write-Warning "ResNet18 model missing"
+          @'
+          import torch
+          from pathlib import Path
+          from torchvision.models import resnet18
+          from app.unet import UNet
+
+          torch.manual_seed(42)
+
+          models_dir = Path("models")
+          models_dir.mkdir(exist_ok=True)
+
+          resnet_path = models_dir / "best_resnet18.pth"
+          unet_path = models_dir / "best_unet.pth"
+
+          if not resnet_path.exists():
+
+              resnet = resnet18(
+                  weights=None,
+                  num_classes=2
+              )
+
+              torch.save({
+                  "model_state_dict": resnet.state_dict(),
+                  "class_names": ["Negative", "Positive"]
+              }, resnet_path)
+
+              print("Temporary ResNet18 weights created for CI tests.")
+
+          if not unet_path.exists():
+
+              unet = UNet()
+
+              torch.save(
+                  unet.state_dict(),
+                  unet_path
+              )
+
+              print("Temporary U-Net weights created for CI tests.")
+
+          print("Test checkpoints ready.")
+          print("These weights are for technical tests only.")
+          '@ | python -
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Model preparation failed"
           }
 
-          if (!(Test-Path "models/best_unet.pth")) {
-            Write-Warning "UNet model missing"
-          }
+      # ==========================================
+      # 7. Unit tests
+      # ==========================================
 
-      # 6. Tests unitaires
       - name: Run unit tests
         run: |
           python -m pytest tests/unit -v --cov=app --cov-report=term-missing
 
-      # 7. Tests d'intégration et couverture
+      # ==========================================
+      # 8. Integration tests and coverage
+      # ==========================================
+
       - name: Run integration tests and coverage
         run: |
           python -m pytest tests/integration -v -rs --cov=app --cov-append --cov-report=term-missing --cov-report=xml --cov-report=html
 
-      # 8. Tests End-to-End
+      # ==========================================
+      # 9. End-to-End tests
+      # ==========================================
+
       - name: Run End-to-End tests
         shell: pwsh
         run: |
@@ -80,9 +173,11 @@ jobs:
 
             for ($i = 0; $i -lt 30; $i++) {
               try {
-                $response = Invoke-WebRequest -Uri "http://127.0.0.1:8000/ui" -TimeoutSec 3
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:8000/health" -TimeoutSec 3
+
                 if ($response.StatusCode -eq 200) {
                   $ready = $true
+                  Write-Host "Application is ready"
                   break
                 }
               }
@@ -98,24 +193,75 @@ jobs:
             python -m pytest tests/e2e -v
 
             if ($LASTEXITCODE -ne 0) {
-              throw "E2E tests failed"
+              throw "End-to-End tests failed"
             }
           }
           finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
 
-      # 9. Sauvegarde du rapport de couverture
-      - name: Upload coverage report
+      # ==========================================
+      # 10. Save coverage reports
+      # ==========================================
+
+      - name: Upload coverage reports
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
           path: |
             coverage.xml
             htmlcov/
+          retention-days: 14
           if-no-files-found: error
 
-      # 10. Cache SonarQube
+      # ==========================================
+      # 11. Remove temporary test weights
+      # ==========================================
+
+      - name: Clean CI workspace
+        if: always()
+        shell: pwsh
+        run: |
+          Write-Host "Temporary test weights will be discarded with the runner."
+
+  # ==============================================
+  # 12. SonarQube quality analysis
+  # ==============================================
+
+  sonarqube:
+
+    name: SonarQube Quality Gate
+
+    needs: tests
+
+    runs-on: windows-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+
+      - name: Download coverage report
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-report
+          path: .
+
+      - name: Verify coverage report
+        shell: pwsh
+        run: |
+          if (!(Test-Path "coverage.xml")) {
+            throw "Coverage report missing"
+          }
+
+          Write-Host "Coverage report found"
+
       - name: Cache SonarQube packages
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -123,17 +269,16 @@ jobs:
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
 
-      # 11. Authentification SonarQube avec OIDC
       - name: SonarQube Authentication
         uses: SonarSource/sonarqube-auth-action@v1.2
         id: auth
 
-      # 12. Analyse SonarQube et Quality Gate
-      - name: SonarQube Scan
+      - name: SonarQube Scan and Quality Gate
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         with:
           args: >
             -Dsonar.organization=${{ steps.auth.outputs.organization }}
             -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.python.coverage.reportPaths=coverage.xml
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
