@@ -1,0 +1,286 @@
+name: MLOps - Automatic Model Retraining
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+
+    paths:
+      - "data/**/*.dvc"
+      - "params.yaml"
+      - "dvc.yaml"
+      - "training/**/*.py"
+      - "app/unet.py"
+      - "app/preprocessing.py"
+      - ".github/workflows/retrain.yml"
+
+  workflow_dispatch:
+    inputs:
+      training_mode:
+        description: "Training mode"
+        required: true
+        default: "smoke"
+        type: choice
+        options:
+          - smoke
+          - full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retraining-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  retrain:
+
+    name: Retrain ResNet18 and U-Net
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 350
+
+    env:
+      MLFLOW_TRACKING_URI: sqlite:///mlflow.db
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+
+      # ==========================================
+      # 1. Checkout repository
+      # ==========================================
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # ==========================================
+      # 2. Setup Python
+      # ==========================================
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # ==========================================
+      # 3. Install dependencies
+      # ==========================================
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+
+          python -m pip install torch torchvision \
+            --index-url https://download.pytorch.org/whl/cpu
+
+          python -m pip install \
+            "dvc[s3]" \
+            mlflow \
+            numpy \
+            pillow \
+            scikit-learn \
+            pyyaml \
+            matplotlib \
+            tqdm
+
+      # ==========================================
+      # 4. Check project configuration
+      # ==========================================
+
+      - name: Check project configuration
+        run: |
+          test -f params.yaml
+          test -f dvc.yaml
+          test -f .dvc/config
+          test -f training/train_resnet.py
+          test -f training/train_unet.py
+          test -f app/unet.py
+
+          python -c "from app.unet import UNet; print('U-Net import OK')"
+
+          echo "Project configuration verified"
+
+      # ==========================================
+      # 5. Check DVC installation
+      # ==========================================
+
+      - name: Check DVC configuration
+        run: |
+          dvc version
+          dvc remote list
+          dvc dag
+
+      # ==========================================
+      # 6. Download datasets using DVC
+      # ==========================================
+
+      - name: Download datasets from DagsHub
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.DAGSHUB_TOKEN }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.DAGSHUB_TOKEN }}
+        run: |
+          dvc pull data/classification.dvc data/segmentation.dvc
+
+      # ==========================================
+      # 7. Validate datasets
+      # ==========================================
+
+      - name: Validate classification dataset
+        run: |
+          python training/train_resnet.py --check-data
+
+      - name: Validate segmentation dataset
+        run: |
+          python training/train_unet.py --check-data
+
+      # ==========================================
+      # 8. Check MLflow configuration
+      # ==========================================
+
+      - name: Initialize MLflow
+        run: |
+          python -c "import mlflow; print('MLflow version:', mlflow.__version__)"
+          python -c "import mlflow; print('Tracking URI:', mlflow.get_tracking_uri())"
+
+      # ==========================================
+      # 9. Quick training test
+      # ==========================================
+
+      - name: Run ResNet18 smoke training
+        if: github.event_name == 'workflow_dispatch' && inputs.training_mode == 'smoke'
+        run: |
+          python training/train_resnet.py \
+            --smoke \
+            --batch-size 2 \
+            --from-scratch
+
+      - name: Run U-Net smoke training
+        if: github.event_name == 'workflow_dispatch' && inputs.training_mode == 'smoke'
+        run: |
+          python training/train_unet.py \
+            --smoke \
+            --batch-size 2
+
+      # ==========================================
+      # 10. Full automatic retraining
+      # ==========================================
+
+      - name: Train ResNet18 with DVC
+        if: github.event_name == 'push' || inputs.training_mode == 'full'
+        run: |
+          dvc repro --force train_resnet
+
+      - name: Train U-Net with DVC
+        if: github.event_name == 'push' || inputs.training_mode == 'full'
+        run: |
+          dvc repro --force train_unet
+
+      # ==========================================
+      # 11. Verify candidate models
+      # ==========================================
+
+      - name: Verify trained models
+        if: github.event_name == 'push' || inputs.training_mode == 'full'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+
+          resnet = list(
+              Path("outputs/ResNet18").glob("*/best_resnet18.pth")
+          )
+
+          unet = list(
+              Path("outputs/UNet").glob("*/best_unet.pth")
+          )
+
+          if not resnet:
+              raise FileNotFoundError("ResNet18 model missing")
+
+          if not unet:
+              raise FileNotFoundError("UNet model missing")
+
+          print("ResNet18 candidate generated successfully")
+          print("UNet candidate generated successfully")
+          PY
+
+      # ==========================================
+      # 12. Display training metrics
+      # ==========================================
+
+      - name: Display training metrics
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          reports = list(
+              Path("outputs").glob("*/*/metrics.json")
+          )
+
+          if not reports:
+              raise FileNotFoundError("No metrics found")
+
+          for report in reports:
+
+              print(f"Results: {report}")
+
+              with open(report, encoding="utf-8") as file:
+                  results = json.load(file)
+
+              print("Best epoch:", results.get("best_epoch"))
+
+              print(
+                  "Test metrics:",
+                  results.get("test", "Smoke test")
+              )
+
+              print(
+                  "MLflow Run ID:",
+                  results.get("run_id")
+              )
+          PY
+
+      # ==========================================
+      # 13. Save training results
+      # ==========================================
+
+      - name: Upload training results
+        uses: actions/upload-artifact@v4
+        with:
+          name: training-results-${{ github.run_id }}
+          path: |
+            outputs/**/metrics.json
+            dvc.lock
+          retention-days: 14
+          if-no-files-found: error
+
+      # ==========================================
+      # 14. Save MLflow tracking database
+      # ==========================================
+
+      - name: Upload MLflow tracking
+        uses: actions/upload-artifact@v4
+        with:
+          name: mlflow-tracking-${{ github.run_id }}
+          path: |
+            mlflow.db
+          retention-days: 14
+          if-no-files-found: error
+
+      # ==========================================
+      # 15. Final status
+      # ==========================================
+
+      - name: Retraining completed
+        run: |
+          echo "====================================="
+          echo "MLOps retraining completed"
+          echo "Training metrics generated"
+          echo "MLflow tracking saved"
+          echo "Production models unchanged"
+          echo "====================================="
