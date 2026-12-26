@@ -1,0 +1,5 @@
+outs:
+- md5: 224aff7c3b742372df49ebee43b74cff
+  size: 44790219
+  hash: md5
+  path: best_resnet18.pth

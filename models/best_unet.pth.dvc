@@ -1,0 +1,5 @@
+outs:
+- md5: ac4b63fb0a78b2ea04103f5f217d2f63
+  size: 31133003
+  hash: md5
+  path: best_unet.pth

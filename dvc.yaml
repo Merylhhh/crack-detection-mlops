@@ -1,0 +1,88 @@
+# ==================================================
+# DVC Pipeline - Crack Detection MLOps
+# ==================================================
+
+stages:
+
+  # ================================================
+  # 1. Validation du dataset de classification
+  # ================================================
+
+  check_classification_data:
+
+    cmd: python training/train_resnet.py --check-data
+
+    deps:
+      - training/train_resnet.py
+      - data/classification
+
+  # ================================================
+  # 2. Validation du dataset de segmentation
+  # ================================================
+
+  check_segmentation_data:
+
+    cmd: python training/train_unet.py --check-data
+
+    deps:
+      - training/train_unet.py
+      - data/segmentation
+
+  # ================================================
+  # 3. Entraînement de ResNet-18
+  # ================================================
+
+  train_resnet:
+
+    cmd: >-
+      python training/train_resnet.py
+      --epochs ${resnet.epochs}
+      --batch-size ${resnet.batch_size}
+      --lr ${resnet.learning_rate}
+      --seed ${project.seed}
+      --data-version ${project.data_version}
+
+    deps:
+      - training/train_resnet.py
+      - data/classification
+
+    params:
+      - project.seed
+      - project.data_version
+      - resnet.epochs
+      - resnet.batch_size
+      - resnet.learning_rate
+
+    outs:
+      - outputs/ResNet18:
+          persist: true
+
+  # ================================================
+  # 4. Entraînement de U-Net
+  # ================================================
+
+  train_unet:
+
+    cmd: >-
+      python training/train_unet.py
+      --epochs ${unet.epochs}
+      --batch-size ${unet.batch_size}
+      --lr ${unet.learning_rate}
+      --seed ${project.seed}
+      --data-version ${project.data_version}
+
+    deps:
+      - training/train_unet.py
+      - app/unet.py
+      - data/segmentation
+
+    params:
+      - project.seed
+      - project.data_version
+      - unet.epochs
+      - unet.batch_size
+      - unet.learning_rate
+
+    outs:
+      - outputs/UNet:
+          persist: true

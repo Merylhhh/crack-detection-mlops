@@ -1,0 +1,128 @@
+# ==========================================
+# 1. Project configuration
+# ==========================================
+
+project:
+  name: crack-detection-mlops
+  seed: 42
+  data_version: "D1"
+
+# ==========================================
+# 2. Dataset configuration
+# ==========================================
+
+data:
+  classification:
+    path: data/classification
+    splits: data/classification/splits.json
+    samples_per_class: 1500
+    train_ratio: 0.70
+    validation_ratio: 0.15
+    test_ratio: 0.15
+
+  segmentation:
+    path: data/segmentation
+    splits: data/segmentation/splits.json
+    train_ratio: 0.80
+    validation_ratio: 0.20
+    separate_test_set: true
+
+# ==========================================
+# 3. ResNet-18 configuration
+# ==========================================
+
+resnet:
+  architecture: resnet18
+  pretrained: true
+  epochs: 4
+  batch_size: 32
+  learning_rate: 0.00005
+  image_size: 224
+  optimizer: Adam
+  num_classes: 2
+
+  classes:
+    - Negative
+    - Positive
+
+  normalization:
+    mean: [0.485, 0.456, 0.406]
+    std: [0.229, 0.224, 0.225]
+
+# ==========================================
+# 4. U-Net configuration
+# ==========================================
+
+unet:
+  architecture: UNet
+  epochs: 25
+  batch_size: 8
+  learning_rate: 0.0001
+  image_size: 256
+  optimizer: Adam
+  threshold: 0.5
+  input_channels: 3
+  output_channels: 1
+  loss: BCE_Dice
+
+  augmentation:
+    horizontal_flip: true
+    vertical_flip: true
+
+# ==========================================
+# 5. MLflow configuration
+# ==========================================
+
+mlflow:
+  tracking_uri: "http://127.0.0.1:5000"
+  classification_experiment: "Crack-classification"
+  segmentation_experiment: "Crack-segmentation"
+  log_parameters: true
+  log_metrics: true
+  log_artifacts: true
+
+# ==========================================
+# 6. Model paths
+# ==========================================
+
+models:
+  classification: models/best_resnet18.pth
+  segmentation: models/best_unet.pth
+
+  candidate_classification: outputs/ResNet18
+  candidate_segmentation: outputs/UNet
+
+# ==========================================
+# 7. Model acceptance criteria
+# ==========================================
+
+acceptance:
+  resnet:
+    min_accuracy: 0.95
+    min_precision: 0.95
+    min_recall: 0.95
+    min_f1: 0.95
+
+  unet:
+    min_dice: 0.80
+    min_iou: 0.70
+
+  max_metric_regression: 0.01
+
+# ==========================================
+# 8. Evaluation configuration
+# ==========================================
+
+evaluation:
+  classification_metrics:
+    - accuracy
+    - precision
+    - recall
+    - f1
+
+  segmentation_metrics:
+    - dice
+    - iou
+
+  report_path: reports/metrics.json
+  promotion_report: reports/promotion.json

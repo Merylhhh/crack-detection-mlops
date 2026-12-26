@@ -1,0 +1,39 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Tests
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Models
+*.pth
+*.pt
+
+# Datasets
+/data/classification/
+/data/segmentation/
+
+# MLflow
+mlruns/
+mlartifacts/
+mlflow.db
+mlflow.db-shm
+mlflow.db-wal
+
+# Training outputs
+outputs/
+
+# Packages
+packages/
+
+# Secrets
+.env
+
+# IDE
+.vscode/
+.idea/

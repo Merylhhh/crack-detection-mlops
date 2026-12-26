@@ -1,0 +1,82 @@
+schema: '2.0'
+stages:
+  check_classification_data:
+    cmd: python training/train_resnet.py --check-data
+    deps:
+    - path: data/classification
+      hash: md5
+      md5: 64628e657f8e8370ace2761c6f889c60.dir
+      size: 18919138
+      nfiles: 3001
+    - path: training/train_resnet.py
+      hash: md5
+      md5: 2ad477db7d70bfc702d2b77d1e99bec4
+      size: 7850
+  check_segmentation_data:
+    cmd: python training/train_unet.py --check-data
+    deps:
+    - path: data/segmentation
+      hash: md5
+      md5: 542eb3acbbf4ca4c7974a6721129ec8d.dir
+      size: 118203564
+      nfiles: 1076
+    - path: training/train_unet.py
+      hash: md5
+      md5: edf5c2d29d07334a11a34782f0f20bcc
+      size: 8073
+  train_resnet:
+    cmd: python training/train_resnet.py --epochs 4 --batch-size 32 --lr 0.0001 
+      --seed 42 --data-version D1
+    deps:
+    - path: data/classification
+      hash: md5
+      md5: 64628e657f8e8370ace2761c6f889c60.dir
+      size: 18919138
+      nfiles: 3001
+    - path: training/train_resnet.py
+      hash: md5
+      md5: 2ad477db7d70bfc702d2b77d1e99bec4
+      size: 7850
+    params:
+      params.yaml:
+        project.data_version: D1
+        project.seed: 42
+        resnet.batch_size: 32
+        resnet.epochs: 4
+        resnet.learning_rate: 0.0001
+    outs:
+    - path: outputs/ResNet18
+      hash: md5
+      md5: 3d906a75d90221676255870418925c75.dir
+      size: 44792005
+      nfiles: 3
+  train_unet:
+    cmd: python training/train_unet.py --epochs 25 --batch-size 8 --lr 0.0001 
+      --seed 42 --data-version D1
+    deps:
+    - path: app/unet.py
+      hash: md5
+      md5: c26b4beede1e2938ac22a7e68ca9a794
+      size: 1936
+    - path: data/segmentation
+      hash: md5
+      md5: 542eb3acbbf4ca4c7974a6721129ec8d.dir
+      size: 118203564
+      nfiles: 1076
+    - path: training/train_unet.py
+      hash: md5
+      md5: edf5c2d29d07334a11a34782f0f20bcc
+      size: 8073
+    params:
+      params.yaml:
+        project.data_version: D1
+        project.seed: 42
+        unet.batch_size: 8
+        unet.epochs: 25
+        unet.learning_rate: 0.0001
+    outs:
+    - path: outputs/UNet
+      hash: md5
+      md5: 41f2ca95a5ae1f214e6217eb1c0af521.dir
+      size: 31139517
+      nfiles: 3
