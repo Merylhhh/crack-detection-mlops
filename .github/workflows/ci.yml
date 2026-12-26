@@ -270,10 +270,12 @@ jobs:
           restore-keys: ${{ runner.os }}-sonar
 
       - name: SonarQube Authentication
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
         uses: SonarSource/sonarqube-auth-action@v1.2
         id: auth
 
       - name: SonarQube Scan and Quality Gate
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
         with:
           args: >
