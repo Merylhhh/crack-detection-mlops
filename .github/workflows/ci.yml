@@ -1,0 +1,139 @@
+name: CI - Tests and SonarQube
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+  workflow_dispatch:
+
+jobs:
+  sonarqube:
+    name: Tests and Quality Gate
+    runs-on: windows-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+
+      # 1. Récupération du dépôt GitHub
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          fetch-depth: 0
+
+      # 2. Installation de Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 3. Installation des dépendances
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-app.txt
+          python -m pip install -r requirements-tests.txt
+
+      # 4. Installation de Chromium
+      - name: Install Playwright Chromium
+        run: |
+          python -m playwright install chromium
+
+      # 5. Vérification de la présence des modèles
+      - name: Check model files
+        shell: pwsh
+        run: |
+          if (!(Test-Path "models/best_resnet18.pth")) {
+            Write-Warning "ResNet18 model missing"
+          }
+
+          if (!(Test-Path "models/best_unet.pth")) {
+            Write-Warning "UNet model missing"
+          }
+
+      # 6. Tests unitaires
+      - name: Run unit tests
+        run: |
+          python -m pytest tests/unit -v --cov=app --cov-report=term-missing
+
+      # 7. Tests d'intégration et couverture
+      - name: Run integration tests and coverage
+        run: |
+          python -m pytest tests/integration -v -rs --cov=app --cov-append --cov-report=term-missing --cov-report=xml --cov-report=html
+
+      # 8. Tests End-to-End
+      - name: Run End-to-End tests
+        shell: pwsh
+        run: |
+          $server = Start-Process python -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port 8000" -PassThru
+
+          try {
+            $ready = $false
+
+            for ($i = 0; $i -lt 30; $i++) {
+              try {
+                $response = Invoke-WebRequest -Uri "http://127.0.0.1:8000/ui" -TimeoutSec 3
+                if ($response.StatusCode -eq 200) {
+                  $ready = $true
+                  break
+                }
+              }
+              catch {
+                Start-Sleep -Seconds 2
+              }
+            }
+
+            if (!$ready) {
+              throw "Application startup failed"
+            }
+
+            python -m pytest tests/e2e -v
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "E2E tests failed"
+            }
+          }
+          finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      # 9. Sauvegarde du rapport de couverture
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            coverage.xml
+            htmlcov/
+          if-no-files-found: error
+
+      # 10. Cache SonarQube
+      - name: Cache SonarQube packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      # 11. Authentification SonarQube avec OIDC
+      - name: SonarQube Authentication
+        uses: SonarSource/sonarqube-auth-action@v1.2
+        id: auth
+
+      # 12. Analyse SonarQube et Quality Gate
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        with:
+          args: >
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
