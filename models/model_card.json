@@ -1,0 +1,13 @@
+{
+  "classification": {
+    "architecture": "ResNet-18",
+    "dataset": "Surface Crack Detection",
+    "input_size": [224, 224]
+  },
+  "segmentation": {
+    "architecture": "U-Net",
+    "dataset": "DeepCrack",
+    "input_size": [256, 256],
+    "threshold": 0.5
+  }
+}

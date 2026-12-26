@@ -1,0 +1,33 @@
+# Environnement virtuel
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+
+# Variables sensibles
+.env
+
+# Modèles de Machine Learning
+*.pth
+*.pt
+
+# Tests et couverture
+.coverage
+htmlcov/
+coverage.xml
+.pytest_cache/
+
+# MLflow
+mlruns/
+mlartifacts/
+mlflow.db
+
+# Données locales
+/data/classification/
+/data/segmentation/
+
+# IDE
+.vscode/
+.idea/
