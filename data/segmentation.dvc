@@ -1,0 +1,6 @@
+outs:
+- md5: 542eb3acbbf4ca4c7974a6721129ec8d.dir
+  size: 118203564
+  nfiles: 1076
+  hash: md5
+  path: segmentation
