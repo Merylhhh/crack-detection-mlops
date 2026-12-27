@@ -1,0 +1,67 @@
+# Git
+.git
+.github
+.gitignore
+
+# Python
+.venv
+venv
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+
+# IDE
+.vscode
+.idea
+
+# Datasets
+data/
+notebooks/
+
+# DVC
+.dvc/
+.dvcignore
+*.dvc
+**/*.dvc
+dvc.yaml
+dvc.lock
+
+# MLflow
+mlruns/
+mlartifacts/
+mlflow.db
+mlflow.db-shm
+mlflow.db-wal
+
+# Training
+training/
+outputs/
+reports/
+
+# Tests
+tests/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Archives
+*.zip
+*.tar
+*.gz
+
+# Documentation
+*.md
+*.pdf
+
+# Infrastructure
+terraform/
+k8s/
+monitoring/
