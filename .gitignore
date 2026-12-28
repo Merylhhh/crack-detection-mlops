@@ -37,3 +37,5 @@ packages/
 # IDE
 .vscode/
 .idea/
+# Generated MLOps reports
+reports/
