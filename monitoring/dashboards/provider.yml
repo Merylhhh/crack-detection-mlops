@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Crack
+    type: file
+    folder: Crack Detection
+    options:
+      path: /var/lib/crack-panels

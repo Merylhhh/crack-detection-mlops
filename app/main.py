@@ -1,3 +1,4 @@
+from .crack_metrics import install_metrics
 from contextlib import asynccontextmanager
 import logging
 
@@ -46,6 +47,7 @@ app = FastAPI(
 
 
 app.include_router(router)
+install_metrics(app)
 
 
 @app.get("/", include_in_schema=False)

@@ -1,0 +1,57 @@
+apiVersion: 1
+groups:
+- folder: Crack Detection
+  interval: 10s
+  name: Crack API
+  orgId: 1
+  rules:
+  - condition: B
+    data:
+    - datasourceUid: crackprom
+      model:
+        datasource:
+          type: prometheus
+          uid: crackprom
+        expr: crack_invalid_last_minute
+        instant: true
+        intervalMs: 1000
+        maxDataPoints: 43200
+        range: false
+        refId: A
+      refId: A
+      relativeTimeRange:
+        from: 120
+        to: 0
+    - datasourceUid: __expr__
+      model:
+        conditions:
+        - evaluator:
+            params:
+            - 4
+            type: gt
+          operator:
+            type: and
+          query:
+            params:
+            - B
+          reducer:
+            params: []
+            type: last
+          type: query
+        datasource:
+          type: __expr__
+          uid: __expr__
+        expression: A
+        intervalMs: 1000
+        maxDataPoints: 43200
+        refId: B
+        type: threshold
+      refId: B
+      relativeTimeRange:
+        from: 120
+        to: 0
+    execErrState: Error
+    for: 0s
+    noDataState: NoData
+    title: Crack API - 5 rejets en 60 s
+    uid: crack-invalid
